@@ -34,20 +34,4 @@ This build explicitly enables screen and entry point loading. It writes an early
 
 The last step tests storage only. The app never switches camera modes or records video. Choose **Save report to USB** for a file matching `BV-iD8-017-2-report-*.jsonl` or `BV-iD8-018-1-report-*.jsonl`. Choose **View log** to photograph the last events. The app uploads nothing. This build still needs testing on a physical iDrive 8 head unit.
 
-## Build another revision
-
-Use Node.js 20+ and Python 3.9+ on the development machine. Change only `testVersion` in the selected trial. Each build replaces that issue’s listing and keeps the other tester’s packages intact.
-
-| Issue | Trial file | Build command |
-| --- | --- | --- |
-| #17 | [trial.json](trial.json) | `python3 check/build.py` |
-| #18 | [idrive-018/trial.json](idrive-018/trial.json) | `python3 check/build.py --issue 18` |
-
-For example, revision 2 of #18 produces `BV-iD8-018-2` with the same package ID and entry UUID as `BV-iD8-018-1`. To add another tester, create `idrive-NNN/trial.json` with the numeric issue and an initial `testVersion` of 1. Build with `--issue` and the issue number.
-
-```sh
-node --test tests/*.test.js
-(cd install && shasum -a 256 -c SHA256SUMS)
-```
-
-The build refreshes the selected branch manifest, the shared HTTPS catalog and that tester’s USB kit. Update the links above and remove superseded downloads for the selected tester before publishing. Pass a fresh output directory to the build command to produce an isolated offline kit and HTTPS catalog. MGU Store links the app with the head unit’s own SDK.
+date the links above and remove superseded downloads for the selected tester before publishing. Pass a fresh output directory to the build command to produce an isolated offline kit and HTTPS catalog. MGU Store links the app with the head unit’s own SDK.
