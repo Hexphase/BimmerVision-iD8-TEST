@@ -1,0 +1,18 @@
+{
+  "RESUME": "Resume the last parked check",
+  "VEHICLE": "2  Read vehicle data once",
+  "CAMERA": "3  Check camera support",
+  "VIEW": "4  Start BMW parking view check",
+  "YES": "I saw the BMW camera image",
+  "NO": "No image or a camera warning",
+  "WRITE": "5  Write and verify 8 MiB on USB",
+  "RECORD": "6  Record to USB for up to 30 seconds",
+  "FINISH": "Other apps still read data · Finish",
+  "ISSUE": "Other apps lost data · Stop",
+  "STOP": "Stop test",
+  "EXPORT": "Save report to USB",
+  "HISTORY": "View log",
+  "OLDER": "Older entries",
+  "NEWER": "Newer entries",
+  "BACK": "Back to test"
+}

@@ -1,0 +1,35 @@
+{
+  "schema": 1,
+  "components": [
+    {
+      "id": "bv-id8-017",
+      "kind": "app",
+      "title": "BV-iD8-017-1",
+      "path": "idrive",
+      "manifest": "mgu-app.json",
+      "icon": "store-icon.png",
+      "requires": {},
+      "mguHmi": [
+        "ID8"
+      ],
+      "build": {
+        "node": "idrive/build-store.js",
+        "output": "idrive/store-output.tgz",
+        "shared": [
+          "install/bv-id8-017@0.17.1.tgz"
+        ]
+      }
+    },
+    {
+      "id": "bv-id8-017-sample",
+      "kind": "tool",
+      "title": "BV-iD8-017-1 Sample (x86-64)",
+      "path": "recorder",
+      "optional": true,
+      "uninstallable": true,
+      "mguHmi": [
+        "ID8"
+      ]
+    }
+  ]
+}

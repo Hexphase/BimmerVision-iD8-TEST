@@ -1,0 +1,46 @@
+{
+  "schema": 2,
+  "components": [
+    {
+      "id": "bv-id8-017",
+      "kind": "app",
+      "title": "BV-iD8-017-1",
+      "version": "0.17.1",
+      "description": "Parked step-by-step diagnostics. Includes a USB test and optional 30-second capture with the x86-64 Sample tool.",
+      "mguHmi": [
+        "ID8"
+      ],
+      "requires": {},
+      "artifact": {
+        "name": "bv-id8-017@0.17.1.tgz",
+        "url": "bv-id8-017@0.17.1.tgz",
+        "size": 58330,
+        "sha256": "d6a6276db3a69141d69890b74c44e8551a1d50ceb863d26cb35053bcb03e44c5"
+      },
+      "icon": "store-icon.png",
+      "iconSha256": "2699dd3db86fef702d0889c7c6bd7b231bb62490898a257dc41113a48a158836"
+    },
+    {
+      "id": "bv-id8-017-sample",
+      "kind": "tool",
+      "version": "0.17.1",
+      "mguHmi": [
+        "ID8"
+      ],
+      "optional": true,
+      "title": "BV-iD8-017-1 Sample (x86-64)",
+      "description": "Optional camera receiver for BV-iD8-017-1. No background service.",
+      "uninstallable": true,
+      "requires": {
+        "mgu-deploy": "0.8.18",
+        "mgu-updater": "0.8.45"
+      },
+      "artifact": {
+        "name": "bv-id8-017-sample@0.17.1.tgz",
+        "url": "bv-id8-017-sample@0.17.1.tgz",
+        "size": 5349,
+        "sha256": "32ef4f006df6d9aa8770f0282de8006633d0db94586f7583fd47e47ba6701a7b"
+      }
+    }
+  ]
+}
