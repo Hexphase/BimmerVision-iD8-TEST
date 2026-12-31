@@ -19,6 +19,25 @@
           "install/bv-id8-017@0.17.2.tgz"
         ]
       }
+    },
+    {
+      "id": "bv-id8-018",
+      "kind": "app",
+      "title": "BV-iD8-018-1",
+      "path": "idrive-018",
+      "manifest": "mgu-app.json",
+      "icon": "store-icon.png",
+      "requires": {},
+      "mguHmi": [
+        "ID8"
+      ],
+      "build": {
+        "node": "idrive-018/build-store.js",
+        "output": "idrive-018/store-output.tgz",
+        "shared": [
+          "install/bv-id8-018@0.18.1.tgz"
+        ]
+      }
     }
   ]
 }

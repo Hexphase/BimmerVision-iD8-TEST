@@ -19,6 +19,25 @@
       },
       "icon": "store-icon.png",
       "iconSha256": "2699dd3db86fef702d0889c7c6bd7b231bb62490898a257dc41113a48a158836"
+    },
+    {
+      "id": "bv-id8-018",
+      "kind": "app",
+      "title": "BV-iD8-018-1",
+      "version": "0.18.1",
+      "description": "Single parked test app. Checks the menu, vehicle data, BMW camera view and USB writes. No recorder or companion tool.",
+      "mguHmi": [
+        "ID8"
+      ],
+      "requires": {},
+      "artifact": {
+        "name": "bv-id8-018@0.18.1.tgz",
+        "url": "bv-id8-018@0.18.1.tgz",
+        "size": 46716,
+        "sha256": "31179a88697a102e2d0300104ce1e03a76c28397d36c5215e78252d3de36d1ca"
+      },
+      "icon": "store-icon.png",
+      "iconSha256": "2699dd3db86fef702d0889c7c6bd7b231bb62490898a257dc41113a48a158836"
     }
   ]
 }

@@ -1,11 +1,10 @@
 """Build matching USB, HTTPS and GitHub branch catalogs for one iDrive 8 test."""
+import argparse
 import gzip
 import hashlib
 import io
 import json
 from pathlib import Path
-import subprocess
-import sys
 import tarfile
 import uuid
 import xml.etree.ElementTree as ET
@@ -14,8 +13,23 @@ import zipfile
 ROOT = Path(__file__).resolve().parent
 BASE = ROOT.parent / 'idrive'
 REPO = 'Hexphase/BimmerVision-iD8-TEST'
-identity = json.loads(subprocess.check_output(['node', str(ROOT / 'identity.js')]))
-ID, TITLE, VERSION = (identity[k] for k in ('id', 'title', 'version'))
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('output', nargs='?', type=Path, help='Build just this app into a standalone folder')
+parser.add_argument('--issue', type=int, help='Build an additional tester from idrive-NNN/trial.json')
+args = parser.parse_args()
+PRIMARY = args.issue is None
+APP_DIR = BASE if PRIMARY else ROOT.parent / f'idrive-{args.issue:03d}'
+TRIAL = (ROOT.parent if PRIMARY else APP_DIR) / 'trial.json'
+trial = json.loads(TRIAL.read_text())
+issue, revision = trial['issue'], trial['testVersion']
+if any(type(n) != int or n < 1 or n > 9007199254740991 for n in (issue, revision)):
+    raise ValueError('issue and testVersion must each be a positive integer')
+if not PRIMARY:
+    if issue != args.issue or issue == json.loads((ROOT.parent / 'trial.json').read_text())['issue']:
+        raise ValueError('The additional tester must have its own matching issue number')
+ID = f'bv-id8-{issue:03d}'
+TITLE = f'BV-iD8-{issue:03d}-{revision}'
+VERSION = f'0.{issue}.{revision}'
 DESCRIPTION = 'Single parked test app. Checks the menu, vehicle data, BMW camera view and USB writes. No recorder or companion tool.'
 
 def encode(value):
@@ -86,6 +100,8 @@ def screen():
 def package():
     pkg = read(BASE / 'package.json')
     pkg.update(name=ID, displayName=TITLE, version=VERSION, description=DESCRIPTION, mguLocalOnly=True)
+    if not PRIMARY:
+        pkg['oapAppSettings']['loggingId'] = 'B' + ID[-3:]
     files = screen()
     files['package.json'] = encode(pkg)
     files['manifest.json'] = (BASE / 'manifest.json').read_bytes()
@@ -93,7 +109,7 @@ def package():
     files['permissions.json'] = (BASE / 'permissions.json').read_bytes()
     for name in ('LICENSE', 'icon.png'):
         files[name] = (BASE / name).read_bytes()
-    files['trial.json'] = (ROOT.parent / 'trial.json').read_bytes()
+    files['trial.json'] = TRIAL.read_bytes()
     files['config/base.json'] = encode(dict(rhmiLoadingEnabled=True, entryPointLoadingEnabled=True,
                                             settings={ID:{}}))
     for name in ('boot.js', 'identity.js', 'app.js', 'log.js', 'checks.js', 'storage.js', 'menu.json'):
@@ -115,16 +131,40 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def merged(path, schema, item):
+    # Only replace this issue's listing. A USB kit always has its own one-app catalog.
+    catalog = read(path) if path.is_file() else dict(schema=schema, components=[])
+    if catalog['schema'] != schema:
+        raise ValueError('Unexpected catalog schema')
+    items = catalog['components']
+    for index, old in enumerate(items):
+        if old['id'] == ID:
+            if old.get('path') != item.get('path'):
+                raise ValueError('Issue already belongs to another app folder')
+            items[index] = item
+            break
+        if 'path' in item and old.get('path') == item['path']:
+            raise ValueError('App folder already belongs to another issue')
+    else:
+        items.append(item)
+    return encode(catalog)
+
+
 def publish_tree(entry):
-    root = ROOT.parent
+    path = APP_DIR.name
+    listing = ROOT.parent / 'mgu-repo.json'
     app = {k:entry[k] for k in ('id','title','version','description','mguHmi','requires')}
     app.update(schema=1, sha256=entry['artifact']['sha256'])
-    (BASE / 'mgu-app.json').write_bytes(encode(app))
-    source = dict(id=ID, kind='app', title=TITLE, path='idrive', manifest='mgu-app.json',
+    source = dict(id=ID, kind='app', title=TITLE, path=path, manifest='mgu-app.json',
                   icon='store-icon.png', requires={}, mguHmi=['ID8'],
-                  build=dict(node='idrive/build-store.js', output='idrive/store-output.tgz',
+                  build=dict(node=path+'/build-store.js', output=path+'/store-output.tgz',
                              shared=['install/'+entry['artifact']['name']]))
-    (root / 'mgu-repo.json').write_bytes(encode(dict(schema=1, components=[source])))
+    contents = merged(listing, 1, source)
+    if not PRIMARY:
+        for name in ('build-store.js', 'store-icon.png'):
+            (APP_DIR / name).write_bytes((BASE / name).read_bytes())
+    (APP_DIR / 'mgu-app.json').write_bytes(encode(app))
+    listing.write_bytes(contents)
 
 
 def build(folder, branch=False):
@@ -140,7 +180,8 @@ def build(folder, branch=False):
         guide = guide.replace(key, value)
     assets = {name:data, 'store-icon.png':icon, 'catalog.json':encode(dict(schema=2,components=[entry]))}
     usb = {'mgu-repo/' + ID + '/' + filename:payload for filename,payload in assets.items()}
-    usb['READ-ME-FIRST.txt'] = assets['READ-ME-FIRST.txt'] = guide.encode()
+    guide_name = 'READ-ME-FIRST.txt' if PRIMARY or not branch else TITLE+'-README.txt'
+    usb['READ-ME-FIRST.txt'] = assets[guide_name] = guide.encode()
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, 'w') as bundle:
         for path, payload in usb.items():
@@ -148,18 +189,28 @@ def build(folder, branch=False):
             info.external_attr = 0o100644 << 16
             bundle.writestr(info, payload)
     assets[TITLE + '-USB.zip'] = buffer.getvalue()
-    assets['SHA256SUMS'] = ''.join(sha(v) + '  ' + k + '\n' for k,v in sorted(assets.items())).encode()
+    if branch:
+        assets['catalog.json'] = merged(folder / 'catalog.json', 2, entry)
+        publish_tree(entry)
+    sums = {k:sha(v) for k,v in assets.items()}
+    if branch:
+        # Include the other tester's files without repackaging their build.
+        for other in json.loads(assets['catalog.json'])['components']:
+            if other['id'] == ID:
+                continue
+            label = other['title']
+            guide = label+'-README.txt'
+            if not (folder / guide).exists():
+                guide = 'READ-ME-FIRST.txt'
+            for name in (other['artifact']['name'], label+'-USB.zip', guide):
+                sums[name] = sha((folder / name).read_bytes())
+    assets['SHA256SUMS'] = ''.join(value + '  ' + name + '\n' for name,value in sorted(sums.items())).encode()
     for filename, payload in assets.items():
         target = folder / filename
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(payload)
-    if branch:
-        publish_tree(entry)
     print(TITLE, VERSION, folder / (TITLE + '-USB.zip'))
 
 
 if __name__ == '__main__':
-    if len(sys.argv) == 1:
-        build(ROOT.parent / 'install', branch=True)
-    else:
-        build(Path(sys.argv[1]))
+    build(args.output or ROOT.parent / 'install', branch=args.output is None)

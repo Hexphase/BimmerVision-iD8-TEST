@@ -6,3 +6,4 @@ idrive/store-output.tgz
 *.bvr
 *.pem
 hardware.json
+idrive-*/store-output.tgz
