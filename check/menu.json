@@ -6,7 +6,7 @@
   "YES": "I saw the BMW camera image",
   "NO": "No image or a camera warning",
   "WRITE": "5  Write and verify 8 MiB on USB",
-  "RECORD": "6  Record to USB for up to 30 seconds",
+  "SUSTAIN": "6  Test USB for 30 seconds (no video)",
   "FINISH": "Other apps still read data · Finish",
   "ISSUE": "Other apps lost data · Stop",
   "STOP": "Stop test",

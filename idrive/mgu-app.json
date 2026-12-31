@@ -1,12 +1,12 @@
 {
   "id": "bv-id8-017",
-  "title": "BV-iD8-017-1",
-  "version": "0.17.1",
-  "description": "Parked step-by-step diagnostics. Includes a USB test and optional 30-second capture with the x86-64 Sample tool.",
+  "title": "BV-iD8-017-2",
+  "version": "0.17.2",
+  "description": "Single parked test app. Checks the menu, vehicle data, BMW camera view and USB writes. No recorder or companion tool.",
   "mguHmi": [
     "ID8"
   ],
   "requires": {},
   "schema": 1,
-  "sha256": "d6a6276db3a69141d69890b74c44e8551a1d50ceb863d26cb35053bcb03e44c5"
+  "sha256": "1d7ba655cc9696ab6aa277d0721f8b5e38d30c89faa4aedd297e3aed4133d911"
 }

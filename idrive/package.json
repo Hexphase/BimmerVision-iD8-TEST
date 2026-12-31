@@ -1,5 +1,5 @@
 {
-  "main": "src/app.js",
+  "main": "src/boot.js",
   "license": "SEE LICENSE IN LICENSE",
   "engines": {
     "node": ">=8.9.4"

@@ -309,7 +309,11 @@ test('USB install contains one standalone ID8 app with the same menu and no tool
   assert.notEqual(rhmi.uuid,'0e7373a9-0ef7-593b-8185-1e89f064d2bc');
   assert.equal(strings[rhmi.entryPoints[0].textId],title);
   assert.equal(require(folder+'/src/identity').title,title);
-  assert.equal(require(folder+'/src/identity').toolId,id+'-sample');
+  assert.deepEqual(require(folder+'/config/base.json'),{
+    rhmiLoadingEnabled:true,entryPointLoadingEnabled:true,settings:{[id]:{}}
+  });
+  assert.ok(!fs.existsSync(folder+'/recorder'));
+  assert.equal(require(folder+'/src/menu.json').RECORD,undefined);
   const xml=fs.readFileSync(folder+'/rhmiData/uiDescriptions/ID8/application.xml','utf8');
   const declared=new Set(['HOME']);
   for (const [id,row] of Object.entries(layout.containers['1'].components)){
@@ -319,7 +323,7 @@ test('USB install contains one standalone ID8 app with the same menu and no tool
     declared.add(row.name);
   }
   const {app,rows}=headUnit(rhmi.entryPoints[0].uuid);
-  const control=await require(folder+'/'+pkg.main).start({app,journal:logFor(t).journal,checks:source().config});
+  const control=await require(folder+'/src/app').start({app,journal:logFor(t).journal,checks:source().config});
   for(const id of Object.keys(rows))assert.ok(declared.has(id),id);
   assert.equal(rows.VEHICLE.visible,true);
   control.close();
@@ -366,4 +370,116 @@ test('a new build keeps earlier logs but does not resume an older test',t=>{
   journal.rows.push({run:'older',build:title+'-old',event:'vehicle',result:'park',utc:new Date().toISOString()});
   assert.deepEqual(new Wizard(journal,{}).actions(),['VEHICLE']);
   assert.equal(journal.rows[0].build,title+'-old');
+});
+
+test('a menu write waiting for screen visibility cannot hold the tile on Loading',async t=>{
+  const h=headUnit(), l=logFor(t);
+  const status=h.app.rhmiApplication.getByName('STATUS');
+  const set=status.setValue;
+  status.setValue=(...args)=>h.trace.includes('open') ? set(...args) : new Promise(()=>{});
+  const control=await require('../check/app').start({...h,journal:l.journal,startTimeout:120});
+  t.after(()=>control.close());
+  assert.ok(h.trace.includes('open'));
+  assert.match(status.text,/Launch OK/);
+  assert.ok(l.events().includes('open start'));
+  assert.ok(l.events().includes('open accepted'));
+});
+
+test('foreground visibility without an entry event opens the single tile, logs actual focus',async t=>{
+  const h=headUnit(),l=logFor(t);
+  h.app.start=async()=>{h.app.emit('initialized')};
+  const control=await require('../check/app').start({...h,journal:l.journal});
+  t.after(()=>control.close());
+  assert.ok(!h.trace.includes('open'));
+  h.app.emit('changeVisibility',{visible:true,reason:'ENTRY_POINT'});
+  await tick();
+  assert.ok(h.trace.includes('open'));
+  assert.ok(!l.events().includes('screen focused'));
+  h.rows.HOME.emit('focus',{focus:true});
+  assert.ok(l.events().includes('screen focused'));
+});
+
+test('a cold tap passed only on the command line opens even if the entry request hangs',async t=>{
+  const h=headUnit(),l=logFor(t);
+  h.app.start=async()=>h.app.emit('initialized');
+  h.app.rhmiApplication.openEntryState=()=>new Promise(()=>{});
+  const c=await require('../check/app').start({...h,journal:l.journal,argv:['--startReason','ENTRY_POINT'],openTimeout:20,startTimeout:350});
+  t.after(()=>c.close());
+  assert.ok(h.trace.includes('home'));
+  assert.ok(l.events().includes('open timeout'));
+  assert.ok(l.events().includes('fallback accepted'));
+});
+
+test('an SDK without an RHMI screen is acknowledged and leaves a useful diagnostic',async t=>{
+  const h=headUnit(),l=logFor(t);
+  h.app.rhmiApplication=null;
+  h.app.startReason='ENTRY_POINT';
+  const c=await require('../check/app').start({...h,journal:l.journal,startTimeout:180});
+  t.after(()=>c.close());
+  assert.deepEqual(h.trace,['ready']);
+  assert.ok(l.events().includes('screen unavailable'));
+  assert.ok(!l.events().includes('menu ready'));
+});
+
+test('a late manager-assigned entry UUID is used for the only tile',async t=>{
+  const h=headUnit('live-uuid'),l=logFor(t);
+  const c=await require('../check/app').start({...h,entry:'packaged-uuid',journal:l.journal});
+  t.after(()=>c.close());
+  assert.ok(h.trace.includes('open'));
+  assert.ok(l.events().includes('entry manager-id'));
+});
+
+test('first log is written even if the app is loaded by a wrapper and parsing the UI fails',t=>{
+  const root=temporary(t);
+  exec('python3',[path.join(__dirname,'../check/build.py'),root]);
+  const tgz=fs.readdirSync(root).find(name=>name.startsWith(id+'@'));
+  exec('tar',['-xzf',path.join(root,tgz),'-C',root]);
+  const folder=path.join(root,'package'),pkg=require(folder+'/package.json');
+  fs.mkdirSync(path.join(root,'data'));
+  fs.writeFileSync(path.join(folder,'src/app.js'),'this is an invalid script with private_data');
+  const result=require('node:child_process').spawnSync(process.execPath,['-e','require("./package")'],{cwd:root,encoding:'utf8'});
+  const rows=read(path.join(root,'data/id8-check.jsonl'));
+  assert.equal(rows[0].event,'launch');
+  assert.ok(rows.some(r=>r.event==='boot'&&r.result==='syntax-error'));
+  assert.doesNotMatch(JSON.stringify(rows),/private_data/);
+  assert.match(result.stdout,/BV_ID8_CHECK/);
+});
+
+test('a late RHMI object still gets the tap when SDK start returns before initialized',async t=>{
+  const h=headUnit(), l=logFor(t), rhmi=h.app.rhmiApplication;
+  h.app.rhmiApplication=null;
+  h.app.start=()=>{
+    h.app.emit('entryPointExecute',h.entry);
+    setTimeout(()=>{h.app.rhmiApplication=rhmi; h.app.emit('initialized');},15);
+  };
+  const control=await require('../check/app').start({...h,journal:l.journal,startTimeout:200});
+  t.after(()=>control.close());
+  assert.ok(h.trace.includes('open'));
+});
+
+test('a read-only mount is distinguished from missing media and never selected for writing',()=>{
+  const {inspect}=require('../check/log');
+  const row='/dev/sda1 /media/Test texfat ro,nosuid 0 0\n';
+  assert.deepEqual(inspect(row,()=>true),{status:'read-only',mount:null});
+  assert.deepEqual(inspect('',()=>true),{status:'no-drive',mount:null});
+  assert.deepEqual(inspect(row,()=>false),{status:'unverified',mount:null});
+  assert.deepEqual(inspect(row.replace(' ro,',' rw,'),()=>true),{status:'writable',mount:'/media/Test'});
+});
+
+test('automatic USB retry backfills launch events after a late mount even without a button press',async t=>{
+  const {Journal}=require('../check/log');
+  const media=temporary(t), h=headUnit();
+  let mounted=false;
+  const journal=new Journal({data:temporary(t),media:()=>mounted ? media : null,show(){},batch:true});
+  const control=await require('../check/app').start({...h,journal,retryDelays:[35]});
+  t.after(()=>control.close());
+  await tick();
+  mounted=true;
+  await new Promise(r=>setTimeout(r,90));
+  const files=fs.readdirSync(media);
+  assert.equal(files.length,1);
+  const rows=read(path.join(media,files[0]));
+  assert.equal(rows[0].event,'launch');
+  assert.ok(rows.some(row=>row.event==='menu'&&row.result==='ready'));
+  assert.ok(rows.some(row=>row.event==='usb'&&row.result==='saved'));
 });

@@ -1,37 +1,39 @@
 # BimmerVision iD8 TEST
 
-**BV-iD8-017-1** is the first parked diagnostic build for [BimmerVision issue #17](https://github.com/Hexphase/BimmerVision/issues/17). It helps identify when the tile becomes unavailable or other apps lose vehicle data. This is an experimental iDrive 8 test. It has not been verified on a physical BMW head unit.
+**BV-iD8-017-2** is a single iDrive 8 diagnostic app for [BimmerVision issue #17](https://github.com/Hexphase/BimmerVision/issues/17). It tests which parts of the iDrive 7 app can work on iDrive 8. It adds no background service, recorder or companion tool.
 
-## Install the app first
+[Parked test guide](install/READ-ME-FIRST.txt) · [USB installer](https://raw.githubusercontent.com/Hexphase/BimmerVision-iD8-TEST/main/install/BV-iD8-017-2-USB.zip) · [HTTPS catalog](https://raw.githubusercontent.com/Hexphase/BimmerVision-iD8-TEST/main/install/catalog.json) · [Checksums](install/SHA256SUMS)
 
-1. Stay parked in **P**. Keep the regular iDrive 8 beta and its recorder tool uninstalled. Verify a live value in another vehicle app before installing anything. Connect one writable USB drive with at least 320 MiB free.
-2. In MGU Store, open **Sources → Add source** and enter `Hexphase/BimmerVision-iD8-TEST`. Select **Branch → main** and refresh. Install **BV-iD8-017-1** alone. Leave the optional **Sample (x86-64)** tool uninstalled for the first pass.
-3. Restart iDrive. Check the same live value before opening the test tile and after every step. If it stops updating, choose **Other apps lost data · Stop** if available, save the report and end the test.
+## Install while parked
 
-Alternatively, use the [HTTPS catalog](https://raw.githubusercontent.com/Hexphase/BimmerVision-iD8-TEST/main/install/catalog.json) or [download the USB ZIP](https://raw.githubusercontent.com/Hexphase/BimmerVision-iD8-TEST/main/install/BV-iD8-017-1-USB.zip). Use one installation method. The ZIP has separate app and Sample folders. See the [full test guide](install/READ-ME-FIRST.txt) and [checksums](install/SHA256SUMS).
+1. Back up any recordings you need. Remove the **iDrive 8 Beta**, **Beta Recorder** and any previous **Sample (x86-64)** tool in MGU Store. Follow restart prompts. Check that a live value in another app is updating.
+2. Connect one writable USB drive with at least 128 MiB free. In MGU Store, add or refresh `Hexphase/BimmerVision-iD8-TEST` and choose **Branch → main**. Install or update **BV-iD8-017-2** (Store version `0.17.2`). This is the only package. Use one installation method.
+3. Verify the exact name under **Installed** before opening the tile. Recheck the other app after installation and between completed steps. If readings disappear, choose **Other apps lost data · Stop** and save the report.
 
-## Run one step at a time
+## If the tile stays on Loading
 
-| Step | What to check |
+Wait 15 seconds. Photograph the screen and the Installed list. Save MGU Store logs before changing the installation and note the tap time. Check the USB root for `BV-iD8-017-2-*.jsonl`. The old `BimmerVision-iD8-Beta` folder belongs to the regular recorder.
+
+This build explicitly enables screen and entry point loading. It writes an early launch marker, asks iDrive to open the screen before changing the menu, and tries the home screen directly if the entry request fails or times out. **Open accepted** means the request returned. **Screen focused** is a separate signal. A blocked process or inaccessible USB can leave no file. Keep full Store logs private.
+
+## What each step measures
+
+| Step | Evidence |
 | --- | --- |
-| 1 · Launch | Photograph the runtime architecture, run ID and log status. Launch starts no vehicle read or video capture. |
-| 2 · Vehicle | Request one gear sample. The app waits up to five seconds and disconnects. |
-| 3 · Camera support | Look for the AVB bridge software. File visibility alone cannot confirm camera access. |
-| 4 · BMW parking view | Open and close the factory view while parked. Return to the app and record what you saw. Stop for a missing image or warning. |
-| 5 · USB | Write, sync, read back and remove an 8 MiB test file. Save the first report. |
-| 6 · Optional video | Only after the first pass succeeds on Linux x86-64, install **BV-iD8-017-1 Sample (x86-64)**. Recheck the other app, repeat the steps and tap **Record to USB for up to 30 seconds**. |
+| 1 · Launch | Runtime, USB status, SDK initialization, tile mapping, open request and focus events |
+| 2 · Vehicle | One gear sample with a five-second timeout and disconnect |
+| 3 · Camera support | Visibility of the AVB bridge library |
+| 4 · BMW parking view | Your observation of the factory view while parked |
+| 5 · USB | 8 MiB write, sync, readback and cleanup |
+| 6 · Optional USB load | Up to 60 MiB of generated data over 30 seconds, followed by readback and cleanup |
 
-The Sample tool adds a receiver file with no startup service. Recording uses available camera traffic and never requests a camera mode change. It needs fresh Park data and the same verified drive. Leaving the app, losing Park or losing the stream can interrupt the run. Wait for readback to finish before switching apps or removing USB. Check the other app once more.
+The last step tests storage only. The app never switches camera modes or records video. Choose **Save report to USB** for `BV-iD8-017-2-report-*.jsonl` or **View log** to photograph the last events. The app uploads nothing. This build still needs testing on a physical iDrive 8 head unit.
 
-## Retrieve evidence
+## Build another revision
 
-Choose **Save report to USB** and look for `BV-iD8-017-1-report-*.jsonl`. Each event identifies the build and run. The report includes up to 96 recent events across launches. If USB is unavailable, photograph **View log**. Keep recordings and partial clips private. The app uploads nothing.
+Set `issue` and `testVersion` in [trial.json](trial.json). Revision 3 for issue 17 produces `BV-iD8-017-3` and Store version `0.17.3`. The app ID and tile UUIDs stay stable for each issue.
 
-**If the tile stays grey**, record whether other apps still have data before launch. A launch blocked before JavaScript starts cannot create an app log. Photograph the tile and use **MGU Store → Settings → Save logs** if available. Review logs for personal information before sharing. Include the iDrive software and Store versions, the last working step and whether iDrive restarted.
-
-## Build another test
-
-Use Node.js 20+ and Python 3.9+. Set `issue` and `testVersion` in [trial.json](trial.json). With issue 17, revision 2 produces `BV-iD8-017-2` and Store version `0.17.2`. The package IDs and tile UUIDs stay stable within the issue. A different issue gets a separate identity.
+Use Node.js 20+ and Python 3.9+ on the development machine.
 
 ```sh
 python3 check/build.py
@@ -39,4 +41,4 @@ node --test tests/*.test.js
 (cd install && shasum -a 256 -c SHA256SUMS)
 ```
 
-The build refreshes the branch manifests, HTTPS catalog and offline ZIP. Update the tester links and remove superseded downloads before committing a new revision. Pass a fresh output folder to `python3 check/build.py` to build only the offline and HTTPS files. MGU Store links the app with the SDK already on the head unit. No BMW SDK is distributed here.
+The build regenerates the branch manifests, HTTPS catalog and USB kit. Update download links and remove superseded installer files before publishing. Pass a fresh output directory to `python3 check/build.py` to build just the HTTPS and offline files. MGU Store links the app with the head unit’s own SDK.

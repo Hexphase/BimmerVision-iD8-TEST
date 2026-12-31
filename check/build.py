@@ -15,10 +15,8 @@ ROOT = Path(__file__).resolve().parent
 BASE = ROOT.parent / 'idrive'
 REPO = 'Hexphase/BimmerVision-iD8-TEST'
 identity = json.loads(subprocess.check_output(['node', str(ROOT / 'identity.js')]))
-ID, TOOL, TITLE, VERSION = (identity[k] for k in ('id', 'toolId', 'title', 'version'))
-DESCRIPTION = 'Parked step-by-step diagnostics. Includes a USB test and optional 30-second capture with the x86-64 Sample tool.'
-TOOLS = ROOT.parent / 'recorder/files'
-
+ID, TITLE, VERSION = (identity[k] for k in ('id', 'title', 'version'))
+DESCRIPTION = 'Single parked test app. Checks the menu, vehicle data, BMW camera view and USB writes. No recorder or companion tool.'
 
 def encode(value):
     return (json.dumps(value, indent=2, ensure_ascii=False) + '\n').encode()
@@ -68,8 +66,8 @@ def screen():
                           properties={k: dict(value=v, type='UInt') for k, v in props.items()})
 
     component('TITLE', 'title', TITLE, True)
-    component('STATUS', 'label', 'Opening check...', True)
-    component('INFO', 'label', 'Checking runtime...', True)
+    component('STATUS', 'label', '1  Diagnostic menu', True)
+    component('INFO', 'label', 'Waiting for display updates...', True)
     component('HINT', 'label', 'Stay parked throughout.', True)
     for i in range(1, 5):
         component('LINE' + str(i), 'label', 'Log entry', False)
@@ -96,10 +94,10 @@ def package():
     for name in ('LICENSE', 'icon.png'):
         files[name] = (BASE / name).read_bytes()
     files['trial.json'] = (ROOT.parent / 'trial.json').read_bytes()
-    for name in ('identity.js', 'app.js', 'log.js', 'checks.js', 'capture.js', 'menu.json'):
+    files['config/base.json'] = encode(dict(rhmiLoadingEnabled=True, entryPointLoadingEnabled=True,
+                                            settings={ID:{}}))
+    for name in ('boot.js', 'identity.js', 'app.js', 'log.js', 'checks.js', 'storage.js', 'menu.json'):
         files['src/' + name] = (ROOT / name).read_bytes()
-    for name in ('io.js', 'usb.js', 'archive.js', 'rtp.js'):
-        files['recorder/files/' + name] = (TOOLS / name).read_bytes()
     return archive_bytes({'package/'+key: value for key, value in files.items()})
 
 
@@ -117,39 +115,16 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def optional_tool():
-    ident = TOOL
-    tool = dict(id=ident, kind='tool', version=VERSION, mguHmi=['ID8'], optional=True,
-                title=TITLE + ' Sample (x86-64)',
-                description='Optional camera receiver for ' + TITLE + '. No background service.',
-                uninstallable=True, requires={'mgu-deploy':'0.8.18','mgu-updater':'0.8.45'})
-    items = {key:(TOOLS / key).read_bytes() for key in ('receiver','RECEIVER-PROVENANCE.json','LICENSE')}
-    if sha(items['receiver']) != 'ac8bdc18c40a5864294193f92e817b4c1e5429c75a8ec335b9a5d9266ac10b80':
-        raise ValueError('Unexpected camera receiver')
-    component = dict(tool, units=[], enable=[], restart=[], files=[
-        dict(path=k, mode='0755' if k == 'receiver' else '0644', sha256=sha(v), **{'from':'files/'+k})
-        for k,v in items.items()])
-    files = {'files/'+k:v for k,v in items.items()}
-    files['component.json'] = encode(component)
-    data = archive_bytes(files)
-    name = ident + '@' + VERSION + '.tgz'
-    tool['artifact'] = dict(name=name, url=name, size=len(data), sha256=sha(data))
-    return tool, data, component
-
-
-def publish_tree(entry, tool, component):
+def publish_tree(entry):
     root = ROOT.parent
     app = {k:entry[k] for k in ('id','title','version','description','mguHmi','requires')}
     app.update(schema=1, sha256=entry['artifact']['sha256'])
     (BASE / 'mgu-app.json').write_bytes(encode(app))
-    (TOOLS.parent / 'component.json').write_bytes(encode(component))
     source = dict(id=ID, kind='app', title=TITLE, path='idrive', manifest='mgu-app.json',
                   icon='store-icon.png', requires={}, mguHmi=['ID8'],
                   build=dict(node='idrive/build-store.js', output='idrive/store-output.tgz',
                              shared=['install/'+entry['artifact']['name']]))
-    sample = dict(id=TOOL, kind='tool', title=tool['title'], path='recorder', optional=True,
-                  uninstallable=True, mguHmi=['ID8'])
-    (root / 'mgu-repo.json').write_bytes(encode(dict(schema=1, components=[source,sample])))
+    (root / 'mgu-repo.json').write_bytes(encode(dict(schema=1, components=[source])))
 
 
 def build(folder, branch=False):
@@ -160,22 +135,12 @@ def build(folder, branch=False):
     artifact = dict(name=name, url=name, size=len(data), sha256=sha(data))
     entry = dict(id=ID, kind='app', title=TITLE, version=VERSION, description=DESCRIPTION,
                  mguHmi=['ID8'], requires={}, artifact=artifact, icon='store-icon.png', iconSha256=sha(icon))
-    tool, receiver, tool_manifest = optional_tool()
-    components = [entry, tool]
     guide = (ROOT / 'guide.txt').read_text()
-    for key, value in [('@APP@', TITLE), ('@ID@', ID), ('@TOOL@', TOOL), ('@REPO@', REPO)]:
+    for key, value in [('@APP@', TITLE), ('@ID@', ID), ('@REPO@', REPO)]:
         guide = guide.replace(key, value)
-    assets = {name:data, tool['artifact']['name']:receiver, 'store-icon.png':icon,
-              'READ-ME-FIRST.txt':guide.encode(),
-              'catalog.json':encode(dict(schema=2, components=components))}
-    usb = {'READ-ME-FIRST.txt':guide.encode()}
-    for component in components:
-        prefix = 'mgu-repo/' + component['id'] + '/'
-        file = component['artifact']['name']
-        usb[prefix + file] = assets[file]
-        usb[prefix + 'catalog.json'] = encode(dict(schema=2, components=[component]))
-        if 'icon' in component:
-            usb[prefix + 'store-icon.png'] = icon
+    assets = {name:data, 'store-icon.png':icon, 'catalog.json':encode(dict(schema=2,components=[entry]))}
+    usb = {'mgu-repo/' + ID + '/' + filename:payload for filename,payload in assets.items()}
+    usb['READ-ME-FIRST.txt'] = assets['READ-ME-FIRST.txt'] = guide.encode()
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, 'w') as bundle:
         for path, payload in usb.items():
@@ -189,7 +154,7 @@ def build(folder, branch=False):
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(payload)
     if branch:
-        publish_tree(entry, tool, tool_manifest)
+        publish_tree(entry)
     print(TITLE, VERSION, folder / (TITLE + '-USB.zip'))
 
 

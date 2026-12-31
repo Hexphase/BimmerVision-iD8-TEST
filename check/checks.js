@@ -11,12 +11,10 @@ function profile() {
 function transport() {
   try { return require('someip'); } catch (_) { return require('/usr/lib/someip.node'); }
 }
-function sampleGear(options, watch) {
+function sampleGear(options) {
   const o = options || {};
-  let done = false, proxy, settle, timer, lastPark;
+  let done = false, proxy, settle, timer;
   const result = new Promise(resolve => { settle = resolve; });
-  let signal;
-  const ended = new Promise(resolve => { signal = resolve; });
   function release(p, finish) {
     const deadline = setTimeout(() => finish(false), o.cleanup || 1500);
     Promise.resolve().then(() => p.shutdown()).then(() => {
@@ -26,7 +24,6 @@ function sampleGear(options, watch) {
   function end(reason) {
     if (done) return;
     done = true;
-    signal(reason);
     clearTimeout(timer);
     if (proxy) release(proxy, ok => settle(ok ? reason : 'release-failed'));
     else settle(reason);
@@ -35,13 +32,7 @@ function sampleGear(options, watch) {
     const raw = v && v.statusGearSelectionDrive;
     const value = raw && typeof raw === 'object' ? raw.value : raw;
     if (done) return;
-    if (value === 'P' || value === 3) {
-      if (!watch) return end('park');
-      clearTimeout(timer);
-      timer = setTimeout(() => end('park-stale'), 2500);
-      lastPark = process.hrtime();
-      watch();
-    }
+    if (value === 'P' || value === 3) end('park');
     else if (['N','R','D',1,2].indexOf(value) !== -1 || /^_[1-9]$/.test(value)) end('not-park');
     else end('unknown-sample');
   }
@@ -70,19 +61,14 @@ function sampleGear(options, watch) {
   }
   timer = setTimeout(() => end('timeout'), o.timeout || 5000);
   setImmediate(start);
-  function parked() {
-    if (done || !lastPark) return false;
-    const dt = process.hrtime(lastPark);
-    return dt[0]*1000 + dt[1]/1e6 < 2500;
-  }
-  return {result, ended, parked, cancel:() => end('cancelled'), finish:() => end('complete')};
+  return {result, cancel:() => end('cancelled')};
 }
 module.exports = {sampleGear};
 
 const {title} = require('./identity');
 const stepActions = {
   launch:['VEHICLE'], vehicle:['CAMERA'], camera:['VIEW'],
-  'bmw-view':['YES','NO'], review:['WRITE','FINISH'], write:['FINISH'], armed:['RECORD','FINISH'], record:['FINISH']
+  'bmw-view':['YES','NO'], review:['WRITE','FINISH'], write:['FINISH'], armed:['SUSTAIN','FINISH'], sustain:['FINISH']
 };
 const gearMessages = {
   park:'Park signal received', 'not-park':'Park not confirmed. Test stopped.',
@@ -104,7 +90,7 @@ function resumePoint(journal) {
     const age = Date.now() - Date.parse(row.utc);
     if (!Number.isFinite(age) || age<0 || age>15*60*1000) return null;
     if (row.event === 'test' && row.result === 'closed') continue;
-    if (['app','sdk','menu','entry','export','runtime','launch'].includes(row.event)) continue;
+    if (['app','boot','sdk','open','menu','entry','export','runtime','launch','screen','startup','fallback','paint','usb','focus','status','start-reason','step','visibility'].includes(row.event)) continue;
     if (row.event === 'bmw-view' && row.result === 'start') return 'bmw-view';
     if (row.event === 'bmw-view' && row.result === 'shown') return 'review';
     if (row.event === 'camera' && /^bridge-/.test(row.result)) return 'camera';
@@ -195,46 +181,33 @@ class Wizard {
       if (!ok) return this.stop('view-issue');
       this.stage = 'review';
       this.hint = 'Recheck data in another app, then return.';
-    } else if (action === 'WRITE' || action === 'RECORD') {
-      const video = action === 'RECORD';
-      const capture = require('./capture');
-      const step = this.stage = video ? 'record' : 'write';
+    } else if (action === 'WRITE' || action === 'SUSTAIN') {
+      const long = action === 'SUSTAIN';
+      const step = this.stage = long ? 'sustain' : 'write';
       this.log.add(step,'start');
-      this.message = video ? '6  Checking Park...' : '5  Writing and verifying 8 MiB...';
-      this.hint = 'Keep this app open. Stay parked.';
-      const settings = Object.assign({},this.options,{progress:(seconds,frames) => {
+      this.message = long ? '6  USB test · 30 seconds' : '5  Writing and verifying 8 MiB...';
+      this.hint = 'Stay parked. Keep the app open and USB connected.';
+      const settings = Object.assign({},this.options,{progress:(seconds,bytes) => {
         if (this.done) return;
-        this.message = '6  ' + seconds + 's left · ' + frames + ' frames';
+        this.message = seconds ? '6  USB · ' + seconds + 's left' : '6  Reading back USB data...';
+        if (seconds % 5 === 0) this.log.add('write-progress',bytes + ' bytes');
         if (this.repaint) this.repaint();
       }});
-      this.reading = video ? capture.recordTest(settings,this.drive,this.log) : capture.writeTest(settings);
+      this.reading = require('./storage').writeTest(settings,long ? this.drive : null);
       const result = await this.reading.result;
       this.reading = null;
       this.log.add(step,result.code);
       if (this.done) return;
       if (result.code !== 'verified') {
-        this.message = (video ? '6  Recording' : '5  USB') + ' · ' + result.code;
-        this.hint = 'Check incomplete. Save the log.';
-        if (result.code === 'not-park' || result.code === 'park-stale' || result.code === 'release-failed') this.stop(result.code);
+        this.message = (long ? '6' : '5') + '  USB · ' + result.code;
+        this.hint = 'Check incomplete. Save or photograph the log.';
         return;
       }
-      if (!video) {
-        this.drive = result.guard;
-        this.log.add('write-time',result.bytes + ' bytes / ' + result.ms + ' ms');
-        this.message = '5  Verified 8 MiB · ' + result.ms + ' ms write';
-        try {
-          (settings.receiver || capture.receiver)();
-          this.stage = 'armed';
-          this.hint = 'Stay in Park. Video stays on this USB.';
-          this.log.add('receiver','available');
-        } catch (e) {
-          this.log.add('receiver',e.reason || 'unavailable');
-          this.hint = e.reason === 'requires-x86-64' ? 'Video requires Linux x86-64.' : 'Video needs the optional Sample tool.';
-        }
-      } else {
-        this.message = '6  Verified ' + (result.spanMs/1000).toFixed(1) + ' s · ' + (result.bytes/1048576).toFixed(1) + ' MiB';
-        this.hint = 'Recheck the other app before finishing.';
-      }
+      this.drive = result.guard;
+      this.log.add('write-time',result.bytes + ' bytes / ' + result.ms + ' ms');
+      this.message = (long ? '6' : '5') + '  Verified ' + result.bytes / 1048576 + ' MiB · ' + result.ms + ' ms';
+      if (!long) this.stage = 'armed';
+      this.hint = long ? 'Check the other app, then finish.' : 'Long test writes data only. No video.';
     } else if (action === 'FINISH') {
       this.log.add('other-apps','working');
       this.stop('finished');

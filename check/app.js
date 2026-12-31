@@ -1,25 +1,65 @@
 'use strict';
-const {Journal} = require('./log');
+const {Journal,errorTag} = require('./log');
 
 async function start(options) {
   const o = options || {};
   const log = o.journal || new Journal();
-  log.add('launch','start');
+  if (!o.launched) log.add('launch','start');
+  log.add('usb',log.usbStatus || 'unknown');
   const runtime = o.runtime || process;
   const arch = runtime.arch === 'x64' ? 'x86-64' : runtime.arch;
   log.add('runtime',runtime.platform + ' ' + arch + ' ' + runtime.version);
+  log.add('runtime',typeof Promise.prototype.finally==='function' ? 'promise-finally-present' : 'promise-finally-missing');
   let stage = 'sdk', closed = false, ready = false, pending = false, opening = null;
-  let app, wizard, menu, rhmi, entry, timer, page = -1;
+  let app, wizard, menu, rhmi, entry, home, timer, page = -1;
+  let hidden=false, focused=false, lastOpen=0;
+  const argv=o.argv || runtime.argv || [];
+  const flag=argv.indexOf('--startReason');
+  const argument=flag>=0 ? argv[flag+1] : '';
+  const foreground=['ENTRY_POINT','BOOKMARK','LUM','TRIGGER_HMI','START_WIDGET','SPEECH_COMMAND'];
+  function reason() {
+    const data=app.getVisibilityData && app.getVisibilityData();
+    return [data && data.reason,app.startReason,argument].find(r=>foreground.includes(r)) ||
+      (app.startReason==='CONFIG_STATE' || argument==='CONFIG_STATE' ? 'CONFIG_STATE' : 'other');
+  }
+  function bounded(work,ms) {
+    let timeout;
+    const limit=new Promise((resolve,reject)=>{
+      timeout=setTimeout(()=>reject(Object.assign(Error('TIMEOUT'),{code:'ETIMEDOUT'})),ms);
+    });
+    const clear=()=>clearTimeout(timeout);
+    const race=Promise.race([Promise.resolve().then(work),limit]);
+    race.then(clear,clear);
+    return race;
+  }
   const buttons = {}, elements = {};
   let painting = Promise.resolve();
+  const retries=[];
+  let lastUSB=log.usbStatus;
+  if (!log.usb && log.flush) {
+    for (const ms of o.retryDelays || [2000,6000]) {
+      const retry=setTimeout(()=>{
+        if (closed) return;
+        if (!log.usb) log.flush();
+        if (lastUSB===log.usbStatus) return;
+        lastUSB=log.usbStatus;
+        log.add('usb',lastUSB);
+        if (ready) paint().catch(fail);
+      },ms);
+      if (retry.unref) retry.unref();
+      retries.push(retry);
+    }
+  }
 
   function close() {
     if (closed) return;
     closed = true;
+    retries.forEach(clearTimeout);
     clearTimeout(timer);
     Object.keys(buttons).forEach(name => elements[name].removeListener('action',buttons[name]));
     if (wizard) wizard.stop('closed');
     log.add('app','shutdown');
+    if (log.flush) log.flush();
   }
   function visibleActions() {
     if (page >= 0) {
@@ -41,7 +81,7 @@ async function start(options) {
     painting = painting.then(async () => {
       if (closed) return;
       const actions = visibleActions();
-      const logState = log.usb ? 'USB log' : log.local ? 'Local log' : 'Screen log only';
+      const logState = log.usb ? 'USB log' : (log.local ? 'Local' : 'Screen') + ' · USB ' + (log.usbStatus || 'unavailable');
       const fields = {
         STATUS:page < 0 ? wizard.message : 'Log · ' + (page+1) + ' / ' + Math.ceil(log.rows.length/4),
         INFO:arch + ' · ' + logState + ' · ' + log.run.slice(-4),
@@ -76,27 +116,43 @@ async function start(options) {
     }
     await paint();
   }
-  function fail() {
+  function fail(error) {
     if (closed) return;
-    log.add('menu','error');
+    log.add('menu',errorTag(error));
     close();
   }
   async function open() {
-    if (closed) return;
+    if (closed || hidden) return;
     if (!ready) { pending = true; return; }
     if (opening) return opening;
-    pending = false;
-    opening = (async () => {
-      try { await rhmi.openEntryState(entry); }
-      catch (e) {
-        if (!/INVALID_UUID/.test(String(e.message))) throw e;
-        await rhmi.openState('HOME');
+    if (lastOpen && Date.now()-lastOpen<750) return;
+    pending=false;
+    lastOpen=Date.now();
+    opening=(async()=>{
+      log.add('open','start');
+      try {
+        await bounded(()=>rhmi.openEntryState(entry),o.openTimeout||1800);
+        if (!closed) log.add('open','accepted');
+      } catch(error) {
+        if (closed || hidden) return;
+        const code=errorTag(error);
+        log.add('open',code==='ETIMEDOUT' ? 'timeout' : code);
+        if (focused) return;
+        if (typeof rhmi.openState!=='function') throw error;
+        log.add('fallback','start');
+        await bounded(()=>rhmi.openState('HOME'),o.openTimeout||1800);
+        if (!closed) log.add('fallback','accepted');
       }
     })();
-    try { await opening; } finally { opening = null; }
+    try { await opening; } finally { opening=null; }
+  }
+  function requestOpen() {
+    hidden=false;
+    open().catch(fail);
   }
 
   try {
+    log.add('step','sdk');
     app = o.app || (o.create ? o.create() : new (require('oap-sdk').OnlineApp)());
     const {Wizard} = require('./checks');
     wizard = new Wizard(log, o.checks);
@@ -106,12 +162,27 @@ async function start(options) {
     log.add('sdk','loaded');
     stage = 'start';
     app.on('shutdown',close);
-    app.on('error',() => { if (!closed) log.add('sdk','error'); });
+    app.on('error',e => { if (!closed) log.add('sdk',errorTag(e)); });
     app.on('entryPointExecute',id => {
-      if (!id || id === entry) open().catch(fail);
+      if (closed) return;
+      if (!ready || !id || id === entry) {
+        log.add('entry','tap');
+        requestOpen();
+      }
     });
     app.on('changeVisibility',data => {
       if (closed || !data) return;
+      if (data.visible === true) {
+        log.add('visibility','shown');
+        requestOpen();
+      }
+      if (data.visible === false) {
+        hidden=true;
+        focused=false;
+        lastOpen=0;
+        pending=false;
+        log.add('visibility','hidden');
+      }
       if (data.visible === false && wizard.reading) {
         wizard.stop('hidden');
         wizard.message = 'Test interrupted';
@@ -122,28 +193,38 @@ async function start(options) {
     const boot = new Promise(resolve => { initialize = resolve; });
     const deadline = new Promise((resolve,reject) => {
       rejectStart = reject;
-      timer = setTimeout(() => reject(Error('Startup timeout')), o.startTimeout || 8000);
+      timer = setTimeout(() => reject(Error('TIMEOUT')), o.startTimeout || 8000);
     });
     const wait = task => Promise.race([deadline,task]);
+    log.add('step','start');
     app.once('initialized',initialize);
     app.once('shutdown',() => rejectStart(Error('Closed during startup')));
     // Some SDKs wait for the app's acknowledgment before start() resolves.
     Promise.resolve().then(() => app.start()).then(() => {
-      if (app.rhmiApplication || app.startReason === 'CONFIG_STATE') initialize();
+      if (app.rhmiApplication || app.startReason==='CONFIG_STATE') initialize();
     }, error => { if (ready) fail(); else rejectStart(error); });
     await wait(boot);
     if (closed) return {close};
     stage = 'screen';
+    const launchReason=reason();
+    log.add('start-reason',launchReason);
     rhmi = app.rhmiApplication;
-    if (!rhmi && app.startReason === 'CONFIG_STATE') {
+    if (!rhmi) {
+      log.add('screen',launchReason==='CONFIG_STATE' ? 'configuration-only' : 'unavailable');
       if (app.registerInactive) await wait(app.registerInactive());
-      await wait(app.initialized());
+      if (app.initialized) await wait(app.initialized());
       clearTimeout(timer);
-      log.add('menu','configuration-only');
+      log.add('menu',launchReason==='CONFIG_STATE' ? 'configuration-only' : 'no-screen');
       return {close};
     }
-    if (!rhmi) throw Error('Screen unavailable');
-    const home = rhmi.getByName('HOME');
+    log.add('step','screen');
+    home=rhmi.getByName('HOME');
+    if (!home) throw Error('Missing state');
+    if (home.on) home.on('focus',event=>{
+      if (closed) return;
+      focused=!!(event && (event.focus===true || event.focus===1 || event.focus==='true'));
+      log.add('screen',focused ? 'focused' : 'unfocused');
+    });
     const names = ['STATUS','INFO','HINT','LINE1','LINE2','LINE3','LINE4'].concat(Object.keys(menu));
     for (const name of names) {
       elements[name] = rhmi.getByName(name);
@@ -154,42 +235,54 @@ async function start(options) {
       elements[name].on('action',buttons[name]);
     }
     stage = 'entry';
-    const point = app.getEntryPoints ?
-      app.getEntryPoints().find(p => p.getDescription().uuid === entry) :
-      app.entryPoints && app.entryPoints.get(entry);
+    log.add('step','entry');
+    const points=app.getEntryPoints ? app.getEntryPoints() : [];
+    let point=points.find(p=>p.getDescription().uuid===entry);
+    if (!point && app.entryPoints && app.entryPoints.get) point=app.entryPoints.get(entry);
+    if (!point && points.length===1 && points[0].getDescription().uuid) {
+      point=points[0];
+      entry=point.getDescription().uuid;
+      log.add('entry','manager-id');
+    }
     if (!point) throw Error('Missing entry point');
-    await wait(point.init());
-    if (home.updateResources) await wait(home.updateResources());
-    stage = 'map';
+    if (point.init) await wait(point.init());
+    stage='map';
+    log.add('step','map');
     await wait(rhmi.mapEntryState(entry,home));
-    stage = 'enable';
-    await wait(point.setAvailability('ENABLED'));
-    log.add('entry','enabled');
-    stage = 'acknowledge';
-    if (app.registerActive) Promise.resolve(app.registerActive()).catch(() => log.add('sdk','active-failed'));
+    stage='enable';
+    log.add('step','enable');
+    if (point.setAvailability) await wait(point.setAvailability('ENABLED'));
+    log.add('entry',point.setAvailability ? 'enabled' : 'mapped');
+    stage='acknowledge';
+    log.add('step','acknowledge');
+    if (app.registerActive && (pending || foreground.includes(launchReason)))
+      Promise.resolve(app.registerActive()).catch(e=>log.add('status',errorTag(e)));
     if (app.initialized) await wait(app.initialized());
     if (closed) return {close};
-    stage = 'paint';
+    log.add('sdk','acknowledged');
+    stage='open';
+    ready=true;
+    const last=app.getLastExecutedEntryPointUuid && app.getLastExecutedEntryPointUuid();
+    if (pending || foreground.includes(launchReason) || last===entry) await wait(open());
+    if (closed) return {close};
+    // The initial state is static. No dynamic setters are prerequisites for opening.
+    stage='paint';
+    log.add('step','paint');
+    if (home.updateResources) {
+      try { await wait(bounded(()=>home.updateResources(),900)); }
+      catch (e) { if (!closed) log.add('paint',errorTag(e)); }
+    }
     await wait(paint());
-    ready = true;
-    stage = 'open';
-    const visibility = app.getVisibilityData && app.getVisibilityData();
-    const reason = (visibility && visibility.reason) || app.startReason;
-    if (pending || ['ENTRY_POINT','BOOKMARK','LUM','TRIGGER_HMI'].indexOf(reason) >= 0 ||
-        (app.getLastExecutedEntryPointUuid && app.getLastExecutedEntryPointUuid() === entry)) await wait(open());
     clearTimeout(timer);
     log.add('menu','ready');
     return {close};
   } catch (error) {
-    if (!closed) log.add('startup',stage + '-failed');
+    if (!closed) {
+      log.add('step',errorTag(error));
+      log.add('startup',stage + '-failed');
+    }
     close();
     throw error;
   }
 }
 module.exports = {start};
-if (require.main === module) {
-  start().then(control => {
-    process.once('SIGTERM',control.close);
-    process.once('SIGINT',control.close);
-  }, () => { process.exitCode = 1; });
-}

@@ -1,90 +1,74 @@
-BV-iD8-017-1 · BimmerVision iD8 TEST
-Experimental parked diagnostic · iDrive 8
+BV-iD8-017-2 · BimmerVision iD8 TEST
+Standalone parked diagnostic · iDrive 8 · no video capture
 
-Before you start
+Start with a clean test
 
-Stay parked in P for the whole test. Keep the old BimmerVision iDrive 8
-beta and its recorder tool uninstalled. In an existing third-party app,
-confirm that a familiar live value is updating. Use that same app and
-value between steps. Leave vehicle settings alone. Keep one writable USB
-drive connected with at least 320 MiB free for the full test.
+1. Park, select P and stay parked. Finish any saves and back up footage
+   you want to keep before removing old software.
+2. In MGU Store, remove the regular BimmerVision iDrive 8 Beta and its
+   Beta Recorder if installed. Remove the old Sample (x86-64) tool if
+   present. The test app cannot uninstall other packages for you.
+   Follow restart prompts. Leave the regular beta and recorder off.
+3. Check a live value in another app. If it does not update, stop here.
+   Connect one writable USB drive with at least 128 MiB free.
 
-Install only BV-iD8-017-1 first
+Install one app
 
-In MGU Store, go to Sources → Add source, enter
-Hexphase/BimmerVision-iD8-TEST and choose Branch → main. Refresh the source.
-Install BV-iD8-017-1.
-Leave the optional Sample tool uninstalled for this first pass.
+In MGU Store, open Sources → Add source and enter
+Hexphase/BimmerVision-iD8-TEST
+Choose Branch → main and refresh. If already added, refresh that source.
+Install or update BV-iD8-017-2. Check the Installed list for this exact name.
+There is no second component. Restart iDrive if prompted.
 
-For an offline install, unzip BV-iD8-017-1-USB.zip. Copy just the
-mgu-repo/bv-id8-017 folder into mgu-repo at the root of the USB drive.
-Keep any existing folders. Look for mgu-repo/bv-id8-017/catalog.json.
-Choose the USB source in MGU Store and install BV-iD8-017-1.
+For offline installation instead, unzip BV-iD8-017-2-USB.zip. Copy
+mgu-repo/bv-id8-017 into mgu-repo at the USB root. Leave other folders
+intact. Look for mgu-repo/bv-id8-017/catalog.json. Select the USB
+source in MGU Store. Use only one source for this test.
 
-Restart iDrive to finish installation. Check the other app again before
-opening the test app. If data is already missing, stop and report that the issue
-appeared after installation, before launch.
+Check that the other app still reads data before launching the test.
+If readings stop at any point, stop the test. If the menu is available,
+choose Other apps lost data · Stop, then Save report to USB.
 
-Run one step at a time
+Open only BV-iD8-017-2
 
-After each result, check the same live value in the other app. If data
-disappears, return to the test app and choose Other apps lost data · Stop. Save
-the log and end the test. If iDrive reopens the app from the beginning,
-Resume the last parked check may be available for up to 15 minutes.
-It never restarts a read or recording.
+The first screen should show the test name, runtime and log status.
+The app attempts to save BV-iD8-017-2-*.jsonl at the USB root as soon
+as its code runs. The BimmerVision-iD8-Beta folder belongs to the old
+recorder. This test never writes there.
 
-1. Open BV-iD8-017-1. Photograph the launch result, runtime and log status.
-2. Choose Read vehicle data once. Wait for the result before switching
-   apps. The app waits up to five seconds for one gear sample, then releases
-   the connection. A timeout means no sample was received.
-3. Choose Check camera support. This looks for the AVB bridge software.
-   A hidden file is inconclusive. No camera is activated by this test.
-4. Choose Start BMW parking view check. While in Park, open BMW's own
-   parking view. Close it, return to the test app and select what you saw. If
-   there is a warning or no image, stop and report it.
-5. Choose Write and verify 8 MiB on USB. Wait for readback. The app removes
-   its temporary test file. Recheck the other app. You can finish here.
+If the tile stays grey or stuck on Loading, wait 15 seconds and photograph
+the screen and MGU Store's Installed list. Save the Store logs immediately,
+before uninstalling or switching versions. Record the approximate tap time.
+Check the USB root for a partial launch log. A process that never starts
+cannot write one. USB access may also be restricted even when the Store
+can read the drive. Do not install a recorder to get logs.
 
-Optional recording test · Linux x86-64 only
+Continue only if the menu opens
 
-Save the first report before adding the Sample tool. If any earlier step
-disrupted another app, skip this test.
+Recheck the same live value in the other app after each completed step.
+Wait until a read or write finishes before switching apps. Stop if a warning
+appears. A restart may offer Resume for a previous manual step. It never
+restarts a vehicle read or a USB write on its own.
 
-For an offline install, add mgu-repo/bv-id8-017-sample to the USB now.
-In MGU Store install BV-iD8-017-1 Sample (x86-64). Follow any
-restart prompt. This tool adds a receiver file only. There is no new app
-tile or background service. Check the other app after installation.
-Reopen the app and repeat the parked steps through the write test.
+1. Photograph Launch OK and the line showing the runtime and log status.
+2. Read vehicle data once waits up to five seconds for one gear signal
+   and then disconnects. A timeout means no sample was received.
+3. Check camera support looks for the AVB bridge file. A hidden file is
+   inconclusive. This check never activates a camera.
+4. Start BMW parking view check, then open BMW's own parking view in P.
+   Close it, return here and select what you saw. Stop for a warning
+   or missing image.
+5. Write and verify 8 MiB on USB checks a temporary file and removes it.
+6. Optional · Test USB for 30 seconds writes up to 60 MiB of generated
+   data to the same drive, then reads it back and removes the test file.
+   No camera video is recorded. Stay on the screen until readback ends.
+   Stop test cancels the operation. Do not unplug USB during a write.
 
-6. Choose Record to USB for up to 30 seconds. Keep this app open and the
-   vehicle in Park. The test needs fresh Park signals and uses available
-   camera traffic only. It cannot switch camera modes. A quiet camera,
-   unavailable receiver or stale gear signal may end the test early.
-   Stop test cancels the run. Switching apps during capture also cancels it.
-   Wait for the result and readback before switching apps or removing USB.
-   Recheck the other app. If it still reads data choose Finish.
+Save the results
 
-A verified sample appears under BV-iD8-017-1-clip-.../capture.bvr on USB with
-manifest.json. The log lists the duration, streams, frames and bytes.
-It checks H.264 frame structure and file integrity. Inspect playback
-separately for actual image content. A .partial folder means an unfinished
-attempt and may contain private footage. Keep all video private.
-
-Share the results
-
-Choose Save report to USB. Look for BV-iD8-017-1-report-*.jsonl at the USB root.
-This report includes up to 96 recent events across launches. BV-iD8-017-1-*.jsonl
-is an automatic log for one run when the drive is accessible. If USB is
-unavailable, open View log and photograph the pages. The four characters
-at the end of the runtime line identify that run. Diagnostic logs omit
-video, VIN, GPS and account details. Nothing is uploaded automatically.
-
-If the tile is grey or the app never opens, avoid reinstalling the recorder.
-Look for a partial launch log. An app that never starts cannot write one.
-If offered, use MGU Store Settings → Save logs and download the archive
-through its phone page. Review Store logs for private details before sharing.
-Include the BMW model, year, full iDrive software version, Store version,
-whether iDrive restarted and the last working step.
-
-Remove BV-iD8-017-1 and the optional Sample tool in MGU Store after testing.
-This kit has not been verified on a physical BMW head unit.
+Choose Finish if other apps still work, then Save report to USB.
+Look for BV-iD8-017-2-report-*.jsonl at the USB root. It includes up to
+96 recent events across launches. If USB is unavailable, open View log
+and photograph each page. Include the last working step, vehicle model,
+iDrive and MGU Store versions. Share reports privately. Review Store logs
+for personal information before sharing. This app never uploads data.
